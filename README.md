@@ -1,31 +1,60 @@
-# TG Proxy
+# TG Proxy — Android
 
-Personal, local Android MTProto proxy. Rust networking core with a Kotlin / Jetpack Compose interface. This is a new, independently branded continuation of the open-source Android fork, not an official Telegram or Cloudflare app.
+Локальный MTProto-прокси для Telegram на Android. Приложение запускает прокси на самом телефоне и позволяет подключить к нему Telegram без собственного удалённого сервера.
 
-## Version 0.1.0
+[Скачать APK](../../releases) · [Сообщить о проблеме](../../issues)
 
-- Glass light and dark themes (system/manual), Russian and English.
-- One-button local start/stop, Telegram client selection, proxy-link copy.
-- Live connection and traffic counters obtained from the native engine.
-- Local logs, connection settings, Android quick-settings tile and foreground service.
-- No ads, donations, analytics or requests to the abandoned Android release feed.
+## Возможности
 
-Status “Proxy ready” means the local listener started; it does not certify external connectivity. Public Cloudflare routes and their availability remain external dependencies.
+- Запуск и остановка прокси одной кнопкой.
+- Подключение Telegram из приложения или копирование ссылки прокси.
+- Светлая и тёмная темы Glass, русский и английский языки.
+- Счётчики активных соединений, принятого и отправленного трафика.
+- Журнал событий, настройки сети и диагностика.
+- Работа в фоне и управление из панели быстрых настроек Android.
 
-## Download
+## Установка
 
-The Android test package for ARM64 and ARMv7 is available under [Releases](../../releases). Download the APK, not the source archive. This is a debug-signed test build; updates require the same signing key.
+1. Откройте раздел [Releases](../../releases) и скачайте APK из последней доступной версии.
+2. Установите приложение. При необходимости разрешите установку из выбранного источника в настройках Android.
+3. Откройте TG Proxy и нажмите «Запустить».
+4. Нажмите «Применить в Telegram» и подтвердите подключение в Telegram.
 
-## Build on Windows
+Сборка поддерживает ARM64 (arm64-v8a) и ARMv7 (armeabi-v7a).
 
-Run `build-test-apk.ps1` from PowerShell. It locates the previously installed SDK or bootstraps the official tools, builds the native ARM64 and ARMv7 libraries, and creates a debug-signed universal APK in `app/release`. Existing preview and original apps use different package IDs but should not listen on the same local port simultaneously.
+Статус «Прокси готов» означает, что запущен локальный сервис. Он не гарантирует доступность внешнего маршрута. Работа прокси зависит от сети и доступности серверов.
 
-## Upstream and license
+> **Статус проекта:** 0.1.0 — предварительная тестовая версия. APK подписан тестовым ключом, для обновления поверх установленной версии необходим тот же ключ.
 
-This project incorporates and modifies [amurcanov/tg-ws-proxy-android](https://github.com/amurcanov/tg-ws-proxy-android), under GPL-3.0, itself based on [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy), under MIT. See LICENSE and LICENSE-UPSTREAM-MIT. Changes dated 2026-12-18 include CF retry logic, an original Glass interface, removal of donation and obsolete update UI, rebranding, and live traffic-display wiring. Original copyright and license notices are retained.
+## Сборка из исходников
 
-**Security limitation:** the inherited WebSocket TLS configuration in `src/ws.rs` disables certificate and handshake-signature verification. This permits an active network intermediary to impersonate the TLS endpoint. This test build is not an anonymity service or a security-hardened proxy. Before a stable public release, review the TLS trust model, test across networks and Android devices, and configure a persistent release-signing key.
+Сетевое ядро написано на Rust, интерфейс — на Kotlin с Jetpack Compose.
 
-## CI
+Для сборки на Windows понадобятся JDK 21, Rust (через rustup) и Android SDK/NDK. Скрипт проверяет наличие Android SDK и при необходимости загружает официальные инструменты.
 
-GitHub Actions builds a universal debug APK for CI testing; stable public releases need a persistent signing key and a dedicated repository release channel.
+В PowerShell из корневой папки репозитория выполните:
+
+```powershell
+.\build-test-apk.ps1
+```
+
+Скрипт собирает обе нативные библиотеки и универсальный APK. Готовый файл появится в папке `app/release/`.
+
+В GitHub Actions также настроена сборка тестового APK. Она не публикует релизы автоматически.
+
+## Безопасность
+
+В унаследованной конфигурации WebSocket TLS (`src/ws.rs`) отключена проверка сертификатов и подписей рукопожатия. Активный сетевой посредник может выдать себя за TLS-сервер. Приложение не является средством обеспечения анонимности или гарантированной защиты трафика. До стабильного релиза необходимо пересмотреть модель доверия TLS и настроить постоянный ключ подписи.
+
+## Исходный код и лицензия
+
+TG Proxy — независимая модификация следующих открытых проектов:
+
+- [amurcanov/tg-ws-proxy-android](https://github.com/amurcanov/tg-ws-proxy-android) — Android-версия, GPL-3.0.
+- [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) — оригинальный проект, MIT.
+
+Изменения от 18.12.2026: исправление повторных попыток подключения через Cloudflare, новый интерфейс Glass, счётчики трафика, удаление устаревших элементов обновления и ребрендинг.
+
+Проект распространяется на условиях [GPL-3.0](LICENSE). Уведомление об авторских правах и [лицензия MIT](LICENSE-UPSTREAM-MIT) оригинального проекта сохранены.
+
+TG Proxy не связан с Telegram или Cloudflare и не является их официальным приложением.
