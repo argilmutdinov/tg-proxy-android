@@ -328,6 +328,9 @@ pub struct Stats {
     pub connections_cfproxy: AtomicI64,
     pub connections_fronting: AtomicI64,
     pub connections_bad: AtomicI64,
+    pub bad_no_secret: AtomicI64,
+    pub bad_tls_like: AtomicI64,
+    pub bad_other: AtomicI64,
     pub connections_masked: AtomicI64,
     pub connections_http_reject: AtomicI64,
     pub connections_passthrough: AtomicI64,
@@ -412,6 +415,9 @@ impl Stats {
         self.connections_cfproxy.store(0, Ordering::Relaxed);
         self.connections_fronting.store(0, Ordering::Relaxed);
         self.connections_bad.store(0, Ordering::Relaxed);
+        self.bad_no_secret.store(0, Ordering::Relaxed);
+        self.bad_tls_like.store(0, Ordering::Relaxed);
+        self.bad_other.store(0, Ordering::Relaxed);
         self.connections_masked.store(0, Ordering::Relaxed);
         self.connections_http_reject.store(0, Ordering::Relaxed);
         self.connections_passthrough.store(0, Ordering::Relaxed);

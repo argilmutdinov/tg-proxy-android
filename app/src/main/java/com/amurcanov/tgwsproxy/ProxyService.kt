@@ -73,6 +73,11 @@ class ProxyService : Service() {
         val isRunning: StateFlow<Boolean> = _isRunning
         private val _isVerifiedRunning = MutableStateFlow(false)
         val isVerifiedRunning: StateFlow<Boolean> = _isVerifiedRunning
+        class ActiveEndpoint(val host: String, val port: Int, val pool: Int, private val secret: String) {
+            fun proxyLink(): String = "https://t.me/proxy?server=$host&port=$port&secret=dd$secret"
+        }
+        private val _activeEndpoint = MutableStateFlow<ActiveEndpoint?>(null)
+        val activeEndpoint: StateFlow<ActiveEndpoint?> = _activeEndpoint
         data class Traffic(val active: Int = 0, val up: String = "0B", val down: String = "0B")
         private val _traffic = MutableStateFlow(Traffic())
         val traffic: StateFlow<Traffic> = _traffic
@@ -138,6 +143,7 @@ class ProxyService : Service() {
                            cfDomain: String = "", secretKey: String = "") {
         if (_isRunning.value || stopInProgress) return
         _isVerifiedRunning.value = false
+        _activeEndpoint.value = null
 
         // Save params for restart
         lastBindIp = bindIp
@@ -188,6 +194,7 @@ class ProxyService : Service() {
                     serviceScope.launch {
                         if (!stopInProgress) {
                             updateRunningState(true)
+                            _activeEndpoint.value = ActiveEndpoint(bindIp, port, poolSize, secretKey)
                             _isVerifiedRunning.value = true
                             updateNotification(getString(R.string.notification_running), force = true)
                             Log.i(TAG, "Proxy ready: listening on port $port")
@@ -440,6 +447,7 @@ class ProxyService : Service() {
         _isRunning.value = isRunning
         if (!isRunning) {
             _isVerifiedRunning.value = false
+            _activeEndpoint.value = null
             _traffic.value = Traffic()
         }
         ProxyTileService.requestSync(this)
@@ -489,7 +497,7 @@ class ProxyService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(content)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_system_cat)
             .setContentIntent(openPendingIntent) // Tap notification → open app
             .addAction(android.R.drawable.ic_popup_sync, getString(R.string.notification_restart), restartPendingIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_disconnect), stopPendingIntent)

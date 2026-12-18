@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "app.pulseglass.proxy"
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.1"
+        versionCode = 9
+        versionName = "0.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

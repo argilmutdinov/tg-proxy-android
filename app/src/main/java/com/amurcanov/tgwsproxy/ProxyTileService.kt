@@ -75,7 +75,7 @@ class ProxyTileService : TileService() {
     private fun renderTile(overrideState: Int? = null) {
         qsTile?.apply {
             label = getString(R.string.app_name)
-            icon = Icon.createWithResource(this@ProxyTileService, R.drawable.ic_qs_proxy_t)
+            icon = Icon.createWithResource(this@ProxyTileService, R.drawable.ic_system_cat)
             state = overrideState ?: if (ProxyService.isRunning.value) {
                 Tile.STATE_ACTIVE
             } else {

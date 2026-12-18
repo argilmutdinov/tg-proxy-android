@@ -128,12 +128,8 @@ fun SettingsTab(settingsStore: SettingsStore) {
     var secretKeyText by remember(savedSecretKey) { mutableStateOf(if (savedSecretKey == "LOADING") "" else savedSecretKey) }
 
     LaunchedEffect(savedSecretKey) {
-        if (savedSecretKey == "") {
-            val generated = generateRandomSecret()
-            secretKeyText = generated
-            settingsStore.saveSecretKey(generated)
-        } else if (savedSecretKey != "LOADING") {
-            secretKeyText = savedSecretKey
+        if (savedSecretKey != "LOADING" && !savedSecretKey.matches(Regex("[0-9a-fA-F]{32}"))) {
+            secretKeyText = settingsStore.getOrCreateSecretKey()
         }
     }
 
@@ -147,7 +143,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
                 isDcAuto, dc1Text, dc2Text, dc3Text, dc4Text, dc5Text, dc203Text,
                 dc1mText, dc2mText, dc3mText, dc4mText, dc5mText, dc203mText,
                 experimentalMode, bindIpText, portText, selectedPoolSize,
-                cfEnabled, customCfDomainEnabled, customCfDomain, secretKeyText
+                cfEnabled, customCfDomainEnabled, customCfDomain
             )
         }
     }
@@ -363,7 +359,6 @@ fun SettingsTab(settingsStore: SettingsStore) {
                                 val newKey = generateRandomSecret()
                                 secretKeyText = newKey
                                 scope.launch { settingsStore.saveSecretKey(newKey) }
-                                scheduleSave()
                             },
                             enabled = !isRunning
                         ) {

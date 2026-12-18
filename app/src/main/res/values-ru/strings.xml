@@ -122,7 +122,7 @@
     <string name="pulse_subtitle">Локальный прокси для Telegram</string>
     <string name="pulse_home">Главная</string>
     <string name="pulse_language">Язык</string>
-    <string name="pulse_ready">Прокси готов</string>
+    <string name="pulse_ready">Включено</string>
     <string name="pulse_stopped">Отключено</string>
     <string name="pulse_sessions_active">Прокси работает · есть соединения</string>
     <string name="pulse_ready_detail">Примените прокси в Telegram для подключения</string>
@@ -149,4 +149,6 @@
     <string name="pulse_logs_empty">Нет событий</string>
     <string name="pulse_handshake_hint">Отклонены попытки подключения. Если Telegram работает, возможно, он проверяет ранее сохранённый прокси.</string>
     <string name="pulse_ip_port">IP и порт</string>
+    <string name="pulse_cat_tap_start">Нажмите для включения</string>
+    <string name="pulse_cat_tap_stop">Нажмите для выключения</string>
 </resources>

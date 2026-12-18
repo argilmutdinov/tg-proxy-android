@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 // ---------------------------------------------------------------------------
@@ -1578,10 +1578,53 @@ async fn read_proxy_protocol_line(conn: &mut TcpStream) -> Option<String> {
     }
 }
 
-pub async fn handle_client(
+/// Limit only connections that have not authenticated yet; established sessions
+/// never occupy this quota. A malformed handshake keeps its permit during the
+/// rejection delay so simultaneous retry loops cannot create unbounded tasks.
+const MAX_PENDING_HANDSHAKES: usize = 16;
+const BAD_HANDSHAKE_DELAY: Duration = Duration::from_secs(1);
+
+#[derive(Debug, PartialEq, Eq)]
+enum BadHandshakeKind {
+    NoSecret,
+    TlsLike,
+    Other,
+}
+
+/// Diagnose rejected headers only. Never accept another protocol or key.
+fn classify_bad_handshake(header: &[u8; 64]) -> BadHandshakeKind {
+    let len = u16::from_be_bytes([header[3], header[4]]);
+    if header[0] == 0x16 && header[1] == 3 && header[2] <= 4
+        && (4..=16384).contains(&len) && header[5] == 1
+    {
+        return BadHandshakeKind::TlsLike;
+    }
+
+    let mut decoded = *header;
+    let mut cipher = new_aes_ctr(
+        &header[SKIP_LEN..SKIP_LEN + PREKEY_LEN],
+        &header[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN],
+    );
+    cipher.xor(&mut decoded);
+    if valid_proto(LittleEndian::read_u32(&decoded[PROTO_TAG_POS..PROTO_TAG_POS + 4])) {
+        BadHandshakeKind::NoSecret
+    } else {
+        BadHandshakeKind::Other
+    }
+}
+
+async fn delay_bad_handshake(cancel: &CancellationToken) {
+    tokio::select! {
+        _ = cancel.cancelled() => {},
+        _ = tokio::time::sleep(BAD_HANDSHAKE_DELAY) => {},
+    }
+}
+
+async fn handle_client(
     pools: Arc<ProxyPools>,
     mut conn: TcpStream,
     cancel_token: CancellationToken,
+    handshake_permit: OwnedSemaphorePermit,
 ) {
     STATS.connections_total.fetch_add(1, Ordering::Relaxed);
     STATS.connections_active.fetch_add(1, Ordering::Relaxed);
@@ -1653,6 +1696,7 @@ pub async fn handle_client(
                         label,
                         secret_bytes,
                         cancel_token,
+                        handshake_permit,
                     )
                     .await;
                 }
@@ -1682,6 +1726,7 @@ pub async fn handle_client(
         label,
         secret_bytes,
         cancel_token,
+        handshake_permit,
     )
     .await;
 }
@@ -1695,18 +1740,21 @@ async fn serve_core<R, W>(
     label: String,
     secret_bytes: Vec<u8>,
     cancel_token: CancellationToken,
+    handshake_permit: OwnedSemaphorePermit,
 ) where
     R: AsyncReadExt + Unpin + Send + 'static,
     W: AsyncWriteExt + Unpin + Send + 'static,
 {
     // 64-байтный handshake
     let mut handshake = [0u8; 64];
-    match tokio::time::timeout(
-        Duration::from_secs(10),
-        conn_read.read_exact(&mut handshake),
-    )
-    .await
-    {
+    let read_result = tokio::select! {
+        _ = cancel_token.cancelled() => return,
+        result = tokio::time::timeout(
+            Duration::from_secs(10),
+            conn_read.read_exact(&mut handshake),
+        ) => result,
+    };
+    match read_result {
         Ok(Ok(_)) => {}
         _ => {
             ldebug!("[{}] client disconnected before handshake", label);
@@ -1739,10 +1787,23 @@ async fn serve_core<R, W>(
     let proto_tag = &decrypted[PROTO_TAG_POS..PROTO_TAG_POS + 4];
     let proto = LittleEndian::read_u32(proto_tag);
     if !valid_proto(proto) {
-        STATS.connections_bad.fetch_add(1, Ordering::Relaxed);
-        lwarn!("[{}] bad handshake (wrong secret or proto)", label);
+        let kind = classify_bad_handshake(&handshake);
+        let counter = match kind {
+            BadHandshakeKind::NoSecret => &STATS.bad_no_secret,
+            BadHandshakeKind::TlsLike => &STATS.bad_tls_like,
+            BadHandshakeKind::Other => &STATS.bad_other,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+        let previous = STATS.connections_bad.fetch_add(1, Ordering::Relaxed);
+        if previous == 0 {
+            lwarn!("[{}] bad handshake (wrong secret or proto); retry throttled ({:?})", label, kind);
+        }
+        // Keep the connection and permit alive briefly instead of inviting an
+        // immediate reconnect. Always reject; never relax secret validation.
+        delay_bad_handshake(&cancel_token).await;
         return;
     }
+    drop(handshake_permit);
 
     let dc_raw = LittleEndian::read_u16(&decrypted[DC_IDX_POS..DC_IDX_POS + 2]) as i16;
     let mut dc = dc_raw as i32;
@@ -2260,32 +2321,62 @@ pub async fn run_proxy(
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         interval.tick().await;
+        let mut last_no_secret = 0;
+        let mut last_tls_like = 0;
+        let mut last_other = 0;
         loop {
             tokio::select! {
                 _ = cancel_stats.cancelled() => return,
                 _ = interval.tick() => {
                     linfo!(" {}", STATS.summary_ru());
+                    let no_secret = STATS.bad_no_secret.load(Ordering::Relaxed);
+                    let tls_like = STATS.bad_tls_like.load(Ordering::Relaxed);
+                    let other = STATS.bad_other.load(Ordering::Relaxed);
+                    let ns = no_secret.saturating_sub(last_no_secret);
+                    let tls = tls_like.saturating_sub(last_tls_like);
+                    let unknown = other.saturating_sub(last_other);
+                    let delta = ns + tls + unknown;
+                    if delta > 0 {
+                        lwarn!("bad handshake (wrong secret or proto): {} rejected in last minute (total: {}; no-secret: {}, TLS-like: {}, other: {})",
+                            delta, no_secret + tls_like + other, ns, tls, unknown);
+                    }
+                    last_no_secret = no_secret;
+                    last_tls_like = tls_like;
+                    last_other = other;
                 }
             }
         }
     });
 
+    let pending_handshakes = Arc::new(Semaphore::new(MAX_PENDING_HANDSHAKES));
     loop {
+        // Acquire before accepting: the kernel backlog provides backpressure
+        // instead of accepting and instantly dropping thousands of sockets.
+        let permit = tokio::select! {
+            _ = cancel_root.cancelled() => break,
+            permit = pending_handshakes.clone().acquire_owned() => match permit {
+                Ok(permit) => permit,
+                Err(_) => break,
+            },
+        };
         tokio::select! {
-            _ = cancel_root.cancelled() => {
-                break;
-            }
+            _ = cancel_root.cancelled() => break,
             accept = listener.accept() => {
                 match accept {
                     Ok((conn, _)) => {
                         let p = pools.clone();
                         let cancel = cancel_root.child_token();
                         tokio::spawn(async move {
-                            handle_client(p, conn, cancel).await;
+                            handle_client(p, conn, cancel, permit).await;
                         });
                     }
                     Err(_) => {
-                        continue;
+                        drop(permit);
+                        // Avoid a tight accept-error loop (e.g. low resources).
+                        tokio::select! {
+                            _ = cancel_root.cancelled() => break,
+                            _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+                        }
                     }
                 }
             }
@@ -2319,4 +2410,84 @@ pub fn parse_cidr_pool(cidrs_str: &str) -> HashMap<i32, String> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod handshake_throttle_tests {
+    use super::*;
+
+    /// A valid transport header with a deliberately invalid decrypted tag.
+    /// No Telegram or external network access is required.
+    fn invalid_handshake(secret: &[u8]) -> [u8; 64] {
+        let mut header = [0x31u8; 64];
+        let mut hash = Sha256::new();
+        hash.update(&header[SKIP_LEN..SKIP_LEN + PREKEY_LEN]);
+        hash.update(secret);
+        let mut cipher = new_aes_ctr(
+            &hash.finalize(),
+            &header[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN],
+        );
+        let mut encrypted = [0u8; 64];
+        cipher.xor(&mut encrypted);
+        header[PROTO_TAG_POS..PROTO_TAG_POS + 4]
+            .copy_from_slice(&encrypted[PROTO_TAG_POS..PROTO_TAG_POS + 4]);
+        header
+    }
+
+    #[test]
+    fn categorizes_rejected_headers_without_accepting_them() {
+        let mut tls = [0u8; 64];
+        tls[..6].copy_from_slice(&[0x16, 3, 1, 0, 60, 1]);
+        assert_eq!(classify_bad_handshake(&tls), BadHandshakeKind::TlsLike);
+
+        let mut header = [0x31u8; 64];
+        let mut cipher = new_aes_ctr(
+            &header[SKIP_LEN..SKIP_LEN + PREKEY_LEN],
+            &header[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN],
+        );
+        let mut encrypted = [0u8; 64];
+        encrypted[PROTO_TAG_POS..PROTO_TAG_POS + 4].fill(0xdd);
+        cipher.xor(&mut encrypted);
+        header[PROTO_TAG_POS..PROTO_TAG_POS + 4]
+            .copy_from_slice(&encrypted[PROTO_TAG_POS..PROTO_TAG_POS + 4]);
+        assert_eq!(classify_bad_handshake(&header), BadHandshakeKind::NoSecret);
+        assert_eq!(classify_bad_handshake(&invalid_handshake(&[0x42; 16])), BadHandshakeKind::Other);
+    }
+
+    #[tokio::test]
+    async fn malformed_handshake_holds_permit_and_then_closes() {
+        let cancel = CancellationToken::new();
+        let pools = ProxyPools::new(cancel.clone());
+        let quota = Arc::new(Semaphore::new(1));
+        let permit = quota.clone().acquire_owned().await.unwrap();
+        let (mut client, server) = tokio::io::duplex(128);
+        let (reader, writer) = tokio::io::split(server);
+        let secret = vec![0x42; 16];
+        client.write_all(&invalid_handshake(&secret)).await.unwrap();
+        let mut task = Box::pin(serve_core(
+            &pools, reader, writer, "test".into(), secret, cancel, permit,
+        ));
+        assert!(tokio::time::timeout(Duration::from_millis(100), &mut task).await.is_err());
+        assert_eq!(quota.available_permits(), 0);
+        tokio::time::timeout(Duration::from_secs(3), &mut task).await.unwrap();
+        assert_eq!(quota.available_permits(), 1);
+        let mut byte = [0u8; 1];
+        assert_eq!(client.read(&mut byte).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn cancellation_releases_pending_handshake_without_waiting_for_timeout() {
+        let cancel = CancellationToken::new();
+        let pools = ProxyPools::new(cancel.clone());
+        let quota = Arc::new(Semaphore::new(1));
+        let permit = quota.clone().acquire_owned().await.unwrap();
+        let (_client, server) = tokio::io::duplex(128);
+        let (reader, writer) = tokio::io::split(server);
+        cancel.cancel();
+        tokio::time::timeout(
+            Duration::from_millis(250),
+            serve_core(&pools, reader, writer, "test".into(), vec![0x42; 16], cancel, permit),
+        ).await.unwrap();
+        assert_eq!(quota.available_permits(), 1);
+    }
 }

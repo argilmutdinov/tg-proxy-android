@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="104dp" android:height="104dp" android:viewportWidth="366" android:viewportHeight="366">
+    <group android:translateX="-27" android:translateY="-21">
+    <!-- Cat peeking over the paper wing; features are genuine transparent cutouts. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M120,173 L122,90 Q122,78 131,83 L168,106 Q195,96 224,94 L246,57 Q250,52 255,57 L279,99 Q297,116 302,153 Q277,144 264,173 L159,195 Q151,165 128,169 Z
+        M159,146 A11,11 0,1 0,181 146 A11,11 0,1 0,159 146 Z
+        M238,130 A11,11 0,1 0,260 130 A11,11 0,1 0,238 130 Z
+        M205,151 L215,164 L225,151 Z"/>
+    <!-- Paws wrap over the upper edge of the plane. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M97,209 Q93,188 110,180 Q126,171 139,183 Q156,196 153,210 L108,219 Q100,218 97,209 Z
+        M263,181 Q264,167 278,160 Q293,153 304,164 Q312,172 311,181 Z"/>
+    <!-- Two angular folded panels, separated by a transparent diagonal. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M40,247 L379,166 Q383,165 382,169 L128,288 L40,253 Q35,250 40,247 Z
+        M128,305 L379,169 L207,353 Q202,358 202,351 L202,314 L121,355 Q116,358 119,349 Z"/>
+    </group>
+</vector>

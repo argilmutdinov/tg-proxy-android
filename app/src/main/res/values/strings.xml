@@ -122,8 +122,8 @@
     <string name="pulse_subtitle">Local Telegram proxy</string>
     <string name="pulse_home">Home</string>
     <string name="pulse_language">Language</string>
-    <string name="pulse_ready">Proxy ready</string>
-    <string name="pulse_stopped">Disconnected</string>
+    <string name="pulse_ready">Enabled</string>
+    <string name="pulse_stopped">Disabled</string>
     <string name="pulse_sessions_active">Proxy running · active connections</string>
     <string name="pulse_ready_detail">Apply the proxy in Telegram to connect</string>
     <string name="pulse_starting_detail">Starting the local service…</string>
@@ -149,4 +149,6 @@
     <string name="pulse_logs_empty">No events</string>
     <string name="pulse_handshake_hint">Some connection attempts were rejected. If Telegram works, it may be checking a previously saved proxy.</string>
     <string name="pulse_ip_port">IP and port</string>
+    <string name="pulse_cat_tap_start">Tap to enable</string>
+    <string name="pulse_cat_tap_stop">Tap to disable</string>
 </resources>

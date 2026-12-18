@@ -82,11 +82,11 @@ pub unsafe extern "C" fn StartProxy(
     init_logging(is_verbose);
     cfproxy::clear_cfproxy_429_cooldowns();
 
-    if secret_str.len() == 32 {
-        if hex::decode(&secret_str).is_ok() {
-            *PROXY_SECRET.write() = secret_str.clone();
-        }
+    if secret_str.len() != 32 || hex::decode(&secret_str).is_err() {
+        lwarn!("Invalid proxy secret; refusing to start");
+        return -4;
     }
+    *PROXY_SECRET.write() = secret_str;
 
     cfproxy::init_cfproxy_domains();
 

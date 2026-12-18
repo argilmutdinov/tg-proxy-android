@@ -10,12 +10,19 @@ if (-not $SdkRoot) {
     $SdkRoot = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT }
     elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME }
     elseif (Test-Path "$env:LOCALAPPDATA\Android\Sdk") { "$env:LOCALAPPDATA\Android\Sdk" }
-    elseif (Test-Path (Join-Path $PSScriptRoot '..\tg-ws-proxy-android-main\.android-sdk')) { Join-Path $PSScriptRoot '..\tg-ws-proxy-android-main\.android-sdk' }
+    elseif (Test-Path (Join-Path $PSScriptRoot '..\android-sdk')) { Join-Path $PSScriptRoot '..\android-sdk' }
     else { Join-Path $PSScriptRoot '.android-sdk' }
 }
 $SdkRoot = [IO.Path]::GetFullPath($SdkRoot)
 $env:ANDROID_SDK_ROOT = $SdkRoot
 $env:ANDROID_HOME = $SdkRoot
+
+# Keep the preview signing identity stable across SDK reinstalls.
+$projectAndroidHome = Join-Path $PSScriptRoot '.android-user'
+$localDebugKey = Join-Path $projectAndroidHome 'debug.keystore'
+if (Test-Path -LiteralPath $localDebugKey) {
+    $env:ANDROID_USER_HOME = $projectAndroidHome
+}
 $manager = Join-Path $SdkRoot 'cmdline-tools\latest\bin\sdkmanager.bat'
 if (-not (Test-Path -LiteralPath $manager)) {
     $existing = Get-ChildItem (Join-Path $SdkRoot 'cmdline-tools') -Directory -ErrorAction SilentlyContinue |
@@ -45,6 +52,15 @@ Write-Host 'Android SDK licenses may require your review and acceptance.'
 Check-Exit 'SDK licenses'
 & $manager "--sdk_root=$SdkRoot" --install 'platforms;android-35' 'build-tools;36.0.0' "ndk;$ndkVersion"
 Check-Exit 'Android SDK / NDK'
+
+# Gradle reads sdk.dir from local.properties ahead of environment variables.
+# Refresh the obsolete path without removing any other local properties.
+$localProperties = Join-Path $PSScriptRoot 'local.properties'
+$localText = if (Test-Path -LiteralPath $localProperties) { [IO.File]::ReadAllText($localProperties) } else { '' }
+$sdkLine = 'sdk.dir=' + $SdkRoot.Replace('\','/')
+$localText = [regex]::Replace($localText, '(?m)^sdk\.dir=.*(?:\r?\n|$)', '')
+$localText = $localText.TrimEnd() + "`n" + $sdkLine + "`n"
+[IO.File]::WriteAllText($localProperties, $localText, [Text.UTF8Encoding]::new($false))
 $ndk = Join-Path $SdkRoot "ndk\$ndkVersion"
 $bin = Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin'
 $env:ANDROID_NDK_HOME = $ndk
@@ -81,7 +97,7 @@ $signer = Join-Path $SdkRoot 'build-tools\36.0.0\apksigner.bat'
 Check-Exit 'APK signature verification'
 $release = Join-Path $PSScriptRoot 'app\release'
 New-Item -ItemType Directory -Force -Path $release | Out-Null
-$output = Join-Path $release 'TG-Proxy-0.1.1-universal.apk'
+$output = Join-Path $release 'TG-Proxy-0.1.2-universal.apk'
 Copy-Item -LiteralPath $apk -Destination $output -Force
 Write-Host "APK ready: $output"
 Get-FileHash -LiteralPath $output -Algorithm SHA256
