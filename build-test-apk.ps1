@@ -81,7 +81,7 @@ $signer = Join-Path $SdkRoot 'build-tools\36.0.0\apksigner.bat'
 Check-Exit 'APK signature verification'
 $release = Join-Path $PSScriptRoot 'app\release'
 New-Item -ItemType Directory -Force -Path $release | Out-Null
-$output = Join-Path $release 'TG-Proxy-0.1.0-universal.apk'
+$output = Join-Path $release 'TG-Proxy-0.1.1-universal.apk'
 Copy-Item -LiteralPath $apk -Destination $output -Force
 Write-Host "APK ready: $output"
 Get-FileHash -LiteralPath $output -Algorithm SHA256
